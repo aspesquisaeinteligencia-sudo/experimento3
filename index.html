@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <title>Mapa Interativo - Trello Territorial</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.3/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"></script>
+
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+    }
+    #map {
+      height: 100%;
+      width: 100%;
+    }
+  </style>
+</head>
+
+<body>
+<div id="map"></div>
+
+<script>
+// =========================================
+//  CONFIGURAÇÃO DO MAPA
+// =========================================
+var map = L.map('map').setView([-24.5, -51.5], 7);
+
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 18
+}).addTo(map);
+
+// =========================================
+//  CORES POR CATEGORIA
+// =========================================
+const CORES = {
+  BASE:    "#3399ff", // azul
+  POTENCIA:"#00cc66", // verde
+  DISPUTA: "#ffcc00", // amarelo
+  NEUTRO:  "#cccccc", // cinza
+  DIFICIL: "#ff4444"  // vermelho
+};
+
+// =========================================
+//  LOCALSTORAGE
+//  Estrutura: { CD_MUN: {categoria, data, votos}, ... }
+// =========================================
+const STORAGE_KEY = "dados_parana_municipios";
+let dadosMunicipios = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+
+function corPorCategoria(categoria) {
+  if (!categoria) return "#ffffff";
+  return CORES[categoria] || "#ffffff";
+}
+
+// estilo inicial de cada município
+function estilo(feature) {
+  const id = feature.properties.CD_MUN;
+  const dados = dadosMunicipios[id];
+  const categoria = dados ? dados.categoria : null;
+
+  return {
+    color: "#000",
+    weight: 1,
+    fillColor: corPorCategoria(categoria),
+    fillOpacity: 0.7
+  };
+}
+
+// =========================================
+//  POPUP COM FORMULÁRIO
+// =========================================
+function onEachFeature(feature, layer) {
+  const id = feature.properties.CD_MUN;
+  const nome = feature.properties.NM_MUN;
+
+  // tooltip simples com o nome
+  layer.bindTooltip(nome, { sticky: true });
+
+  layer.on("click", function () {
+    const dados = dadosMunicipios[id] || {
+      categoria: "",
+      data: "",
+      votos: ""
+    };
+
+    // HTML do popup (formulário)
+    const popupHtml = `
+      <div style="font-size:13px; min-width:200px;">
+        <strong>${nome}</strong><br><br>
+
+        <label>Categoria:</label><br>
+        <select id="cat-${id}" style="width:100%">
+          <option value="">Selecione...</option>
+          <option value="BASE">Base</option>
+          <option value="POTENCIA">Potência</option>
+          <option value="DISPUTA">Em disputa</option>
+          <option value="NEUTRO">Neutro</option>
+          <option value="DIFICIL">Alvo difícil</option>
+        </select><br><br>
+
+        <label>Data de atuação:</label><br>
+        <input type="date" id="data-${id}" style="width:100%" /><br><br>
+
+        <label>Esperado de votos:</label><br>
+        <input type="number" id="votos-${id}" style="width:100%" /><br><br>
+
+        <button id="salvar-${id}">Salvar</button>
+      </div>
+    `;
+
+    layer.bindPopup(popupHtml).openPopup();
+
+    // pequena espera para garantir que o DOM do popup existe
+    setTimeout(function () {
+      const catSel    = document.getElementById(`cat-${id}`);
+      const dataInput = document.getElementById(`data-${id}`);
+      const votosInput= document.getElementById(`votos-${id}`);
+      const btnSalvar = document.getElementById(`salvar-${id}`);
+
+      if (!catSel || !btnSalvar) return;
+
+      // preencher com valores já salvos (se houver)
+      if (dados.categoria) catSel.value = dados.categoria;
+      if (dados.data)      dataInput.value = dados.data;
+      if (dados.votos)     votosInput.value = dados.votos;
+
+      btnSalvar.onclick = function () {
+        const categoria = catSel.value || "NEUTRO";
+        const dataVal   = dataInput.value;
+        const votosVal  = votosInput.value;
+
+        // atualizar objeto em memória
+        dadosMunicipios[id] = {
+          categoria: categoria,
+          data: dataVal,
+          votos: votosVal
+        };
+
+        // salvar no localStorage
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(dadosMunicipios));
+
+        // atualizar cor do município
+        layer.setStyle({
+          fillColor: corPorCategoria(categoria)
+        });
+
+        layer.closePopup();
+      };
+    }, 100);
+  });
+}
+
+// =========================================
+//  CARREGAR GEOJSON DOS MUNICÍPIOS
+// =========================================
+fetch("parana_municipios.geojson")
+  .then(resp => resp.json())
+  .then(data => {
+    L.geoJSON(data, {
+      style: estilo,
+      onEachFeature: onEachFeature
+    }).addTo(map);
+  })
+  .catch(err => {
+    console.error("Erro ao carregar GeoJSON:", err);
+  });
+</script>
+
+</body>
+</html>
